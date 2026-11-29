@@ -32,6 +32,42 @@ public class Workflow {
         }
     }
 
+    // swap a task for an edited version (new minutes, new type or a new name)
+    // the task keeps its place in input order, so the Input order rule still sees it in the same spot
+    // (removeTask() + addTask() would move it to the end and also drop the arrows pointing to it)
+    public void replaceTask(String oldName, Task updated) {
+        requireTask(oldName);
+        if (updated == null) {
+            throw new IllegalArgumentException("Task can't be null");
+        }
+        String newName = updated.getName();
+        boolean renamed = !newName.equals(oldName);
+        if (renamed && tasks.containsKey(newName)) {
+            throw new IllegalArgumentException("A task named " + newName + " already exists");
+        }
+
+        // a map key can't be changed in place, so rebuild the map in the same order
+        // and put the updated task where the old one was
+        Map<String, Task> old = new LinkedHashMap<>(tasks);
+        tasks.clear();
+        for (Map.Entry<String, Task> e : old.entrySet()) {
+            if (e.getKey().equals(oldName)) {
+                tasks.put(newName, updated);
+            } else {
+                tasks.put(e.getKey(), e.getValue());
+            }
+        }
+
+        // other tasks point to a task by its name, so after a rename they must use the new name
+        if (renamed) {
+            for (Task t : tasks.values()) {
+                if (t.removePrerequisite(oldName)) {
+                    t.addPrerequisite(newName);
+                }
+            }
+        }
+    }
+
     public Task getTask(String name) {
         return tasks.get(name);
     }
