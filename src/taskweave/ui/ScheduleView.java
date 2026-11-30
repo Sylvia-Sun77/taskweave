@@ -4,6 +4,7 @@ import java.util.List;
 
 import javafx.geometry.Insets;
 import javafx.scene.control.Label;
+import javafx.scene.control.ScrollPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Pane;
 import javafx.scene.layout.VBox;
@@ -21,6 +22,9 @@ public class ScheduleView extends VBox {
     private static final double ROW_H = 32;
     private static final double BAR_H = 24;
     private static final double TOP = 6;
+    // the chart area is at most this tall (5 workers fit), more workers scroll inside it,
+    // so the dependency graph above keeps its space
+    private static final double MAX_VIEW_H = 200;
 
     private static final Color BAR_FILL = Color.web("#dbe8f7");
     private static final Color BAR_LINE = Color.web("#3d6fb5");
@@ -28,10 +32,13 @@ public class ScheduleView extends VBox {
     private static final Color QUIET = Color.web("#666666");
 
     private final Pane chart = new Pane();
+    private final ScrollPane chartScroll = new ScrollPane(chart);
     private final Label totalLabel = new Label();
     private final Label idleLabel = new Label();
     private final Label waitLabel = new Label();
     private final Label compareLabel = new Label();
+    // e.g. "Workers 4-100 get no tasks", shown next to the title when some rows are empty
+    private final Label emptyNote = new Label();
 
     public ScheduleView() {
         setSpacing(8);
@@ -40,7 +47,10 @@ public class ScheduleView extends VBox {
         title.setStyle("-fx-font-weight: bold;");
         HBox metrics = new HBox(24, totalLabel, idleLabel, waitLabel);
         compareLabel.setTextFill(QUIET);
-        getChildren().addAll(title, chart, metrics, compareLabel);
+        emptyNote.setTextFill(QUIET);
+        HBox titleRow = new HBox(16, title, emptyNote);
+        chartScroll.setStyle("-fx-background-color: transparent;");
+        getChildren().addAll(titleRow, chartScroll, metrics, compareLabel);
     }
 
     // current = the rule picked in the toolbar, all = every rule for the comparison line
@@ -107,11 +117,13 @@ public class ScheduleView extends VBox {
         double height = axisY + 24;
         chart.setPrefSize(LABEL_W + CHART_W + 30, height);
         chart.setMinHeight(height);
+        fitView(height);
 
         totalLabel.setText("Total time: " + current.getTotalTime() + " min");
         idleLabel.setText("Worker idle time: " + current.getIdleTime() + " min");
         waitLabel.setText("Average wait: " + String.format("%.1f", current.getAverageWait()) + " min");
         compareLabel.setText(compareText(all));
+        emptyNote.setText(emptyRowsText(current));
     }
 
     public void showMessage(String message) {
@@ -120,10 +132,39 @@ public class ScheduleView extends VBox {
         chart.getChildren().setAll(t);
         chart.setPrefSize(LABEL_W + CHART_W + 30, 40);
         chart.setMinHeight(40);
+        fitView(40);
         totalLabel.setText("Total time: -");
         idleLabel.setText("Worker idle time: -");
         waitLabel.setText("Average wait: -");
         compareLabel.setText("");
+        emptyNote.setText("");
+    }
+
+    // a free task always goes to the free worker with the lowest number (see Simulator),
+    // so the workers that get tasks are always Worker 1..used, and every row after that is empty.
+    // used is also the most tasks that ever run at the same time
+    private String emptyRowsText(ScheduleResult r) {
+        int used = 0;
+        for (ScheduledSegment s : r.getSegments()) {
+            used = Math.max(used, s.getWorkerIndex() + 1);
+        }
+        int workers = r.getWorkerCount();
+        if (used >= workers) {
+            return "";
+        }
+        String rows = (used + 1 == workers) ? "Worker " + workers + " gets" : "Workers " + (used + 1) + "-" + workers + " get";
+        return rows + " no tasks (at most " + used + " tasks run at the same time)";
+    }
+
+    // show the whole chart when it is small, otherwise show MAX_VIEW_H and let the rest scroll
+    // (+2 for the ScrollPane border, so a small chart doesn't get a scroll bar for 2 pixels)
+    // min, pref and max are all set: with only pref the layout can still stretch it taller
+    private void fitView(double chartHeight) {
+        double h = Math.min(chartHeight, MAX_VIEW_H) + 2;
+        chartScroll.setMinHeight(h);
+        chartScroll.setPrefHeight(h);
+        chartScroll.setMaxHeight(h);
+        chartScroll.setVvalue(0);
     }
 
     private String compareText(List<ScheduleResult> all) {
