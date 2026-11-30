@@ -13,6 +13,9 @@ import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Separator;
+import javafx.scene.control.Spinner;
+import javafx.scene.control.SpinnerValueFactory;
+import javafx.scene.control.TextFormatter;
 import javafx.scene.control.ToolBar;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.Priority;
@@ -20,6 +23,7 @@ import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
 import javafx.stage.FileChooser;
 import javafx.stage.Stage;
+import javafx.util.StringConverter;
 import taskweave.graph.DependencyChecker;
 import taskweave.graph.ValidationResult;
 import taskweave.model.SampleWorkflows;
@@ -34,6 +38,12 @@ import taskweave.storage.WorkflowFileIO;
 
 public class MainApp extends Application {
 
+    // upper limit for the worker box: the simulator works with any number,
+    // but each worker is one row in the Gantt chart, and once there are more workers than tasks
+    // that can run at the same time, the extra workers only add empty rows
+    // (the Gantt chart says which rows are empty, see ScheduleView)
+    private static final int MAX_WORKERS = 100;
+
     private Workflow workflow = SampleWorkflows.cooking();
     private final UndoManager history = new UndoManager();
     private final List<SchedulingStrategy> strategies = List.of(new InputOrderStrategy(), new LongestFirstStrategy());
@@ -42,7 +52,7 @@ public class MainApp extends Application {
     private TaskEditorPane editor;
     private GraphView graphView;
     private ScheduleView scheduleView;
-    private ComboBox<Integer> workerBox;
+    private Spinner<Integer> workerBox;
     private ComboBox<String> ruleBox;
     private Label status;
 
@@ -67,10 +77,7 @@ public class MainApp extends Application {
         Button redoBtn = new Button("Redo");
         redoBtn.setOnAction(e -> redo());
 
-        workerBox = new ComboBox<>();
-        workerBox.getItems().addAll(1, 2, 3, 4, 5);
-        workerBox.setValue(2);
-        workerBox.setOnAction(e -> refreshAll());
+        workerBox = buildWorkerBox();
         ruleBox = new ComboBox<>();
         for (SchedulingStrategy s : strategies) {
             ruleBox.getItems().add(s.getName());
@@ -116,6 +123,52 @@ public class MainApp extends Application {
 
         refreshAll();
         showStatus("Loaded the cooking sample", false);
+    }
+
+    // worker count: click the arrows or type a number from 1 to MAX_WORKERS
+    private Spinner<Integer> buildWorkerBox() {
+        SpinnerValueFactory.IntegerSpinnerValueFactory factory =
+                new SpinnerValueFactory.IntegerSpinnerValueFactory(1, MAX_WORKERS, 2);
+        // validation: anything that is not a number (empty, "abc") keeps the old value,
+        // and a number out of range is moved to the nearest allowed one (0 -> 1, 99 -> MAX_WORKERS)
+        factory.setConverter(new StringConverter<Integer>() {
+            @Override
+            public String toString(Integer value) {
+                return value == null ? "" : value.toString();
+            }
+
+            @Override
+            public Integer fromString(String text) {
+                try {
+                    int n = Integer.parseInt(text.trim());
+                    return Math.max(1, Math.min(MAX_WORKERS, n));
+                } catch (NumberFormatException e) {
+                    return factory.getValue();
+                }
+            }
+        });
+        Spinner<Integer> box = new Spinner<>(factory);
+        box.setEditable(true);
+        box.setPrefWidth(75);
+        // validation: only digits can be typed (at most 3, so a long number can't overflow int)
+        box.getEditor().setTextFormatter(new TextFormatter<String>(
+                change -> change.getControlNewText().matches("\\d{0,3}") ? change : null));
+        // a typed number is used when Enter is pressed or the box loses focus
+        box.focusedProperty().addListener((obs, was, now) -> {
+            if (!now) {
+                commitWorkerText(box);
+            }
+        });
+        box.valueProperty().addListener((obs, oldValue, newValue) -> refreshAll());
+        return box;
+    }
+
+    // puts the typed text through the converter and writes the final value back into the box
+    // (e.g. typed 0 becomes 1, and an empty box shows the old number again)
+    private void commitWorkerText(Spinner<Integer> box) {
+        SpinnerValueFactory<Integer> f = box.getValueFactory();
+        f.setValue(f.getConverter().fromString(box.getEditor().getText()));
+        box.getEditor().setText(f.getConverter().toString(f.getValue()));
     }
 
     public Workflow getWorkflow() {
