@@ -41,6 +41,22 @@ public class SchedulerDemo {
         check("runAll gives one result per rule", all.size() == 2 && all.get(1).getTotalTime() == 50);
         check("running again gives the same result", Simulator.run(w, longest, 2).getTotalTime() == 50);
 
+        ScheduleResult best = Simulator.findBest(w, List.of(inputOrder, longest), 100);
+        check("best plan for cooking: 3 workers, input order, 40 min",
+                best.getWorkerCount() == 3 && best.getStrategyName().equals(inputOrder.getName())
+                && best.getTotalTime() == 40);
+
+        // A -> B is a 20 min chain, C can run beside it: 2 workers already reach 20,
+        // so a 3rd worker is not suggested even though it also gives 20
+        Workflow chain = new Workflow();
+        chain.addTask(new FixedTask("A", 10));
+        chain.addTask(new FixedTask("B", 10));
+        chain.addTask(new FixedTask("C", 5));
+        chain.addDependency("B", "A");
+        ScheduleResult bestChain = Simulator.findBest(chain, List.of(inputOrder, longest), 100);
+        check("best plan uses the fewest workers that reach the shortest time (2, 20 min)",
+                bestChain.getWorkerCount() == 2 && bestChain.getTotalTime() == 20);
+
         Workflow w2 = new Workflow();
         w2.addTask(new PerUnitTask("Dumplings", 4, 5));
         w2.addTask(new FixedTask("Boil", 10));

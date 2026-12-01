@@ -95,4 +95,27 @@ public class Simulator {
         }
         return results;
     }
+
+    // tries every worker count from 1 up with every rule, and returns the plan with the shortest
+    // total time. when plans tie, the one with fewer workers wins (extra workers that don't make
+    // it faster are not worth suggesting), and on the same worker count the rule listed first wins.
+    // more workers than tasks can never help, because each task needs only one worker,
+    // so the search stops at the number of tasks (or at maxWorkers if that is smaller)
+    public static ScheduleResult findBest(Workflow w, List<SchedulingStrategy> strategies, int maxWorkers) {
+        if (strategies.isEmpty()) {
+            throw new IllegalArgumentException("Need at least 1 rule");
+        }
+        int limit = Math.max(1, Math.min(maxWorkers, w.size()));
+        ScheduleResult best = null;
+        for (int workers = 1; workers <= limit; workers++) {
+            for (SchedulingStrategy s : strategies) {
+                ScheduleResult r = run(w, s, workers);
+                // only a strictly shorter time replaces it, so a tie keeps the earlier plan
+                if (best == null || r.getTotalTime() < best.getTotalTime()) {
+                    best = r;
+                }
+            }
+        }
+        return best;
+    }
 }

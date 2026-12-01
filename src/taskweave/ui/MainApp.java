@@ -226,7 +226,9 @@ public class MainApp extends Application {
         } else {
             // run every rule (not only the picked one), so the comparison line can show both totals
             List<ScheduleResult> results = Simulator.runAll(workflow, strategies, workerBox.getValue());
-            scheduleView.show(results.get(selectedRuleIndex()), results);
+            // also try every worker count and rule, so the schedule can suggest the fastest plan
+            ScheduleResult best = Simulator.findBest(workflow, strategies, MAX_WORKERS);
+            scheduleView.show(results.get(selectedRuleIndex()), results, best);
         }
         return r;
     }

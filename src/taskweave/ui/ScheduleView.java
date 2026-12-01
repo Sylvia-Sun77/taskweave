@@ -30,6 +30,7 @@ public class ScheduleView extends VBox {
     private static final Color BAR_LINE = Color.web("#3d6fb5");
     private static final Color BAR_TEXT = Color.web("#1f3f6b");
     private static final Color QUIET = Color.web("#666666");
+    private static final Color BEST_TEXT = Color.web("#2e7d32");
 
     private final Pane chart = new Pane();
     private final ScrollPane chartScroll = new ScrollPane(chart);
@@ -37,6 +38,10 @@ public class ScheduleView extends VBox {
     private final Label idleLabel = new Label();
     private final Label waitLabel = new Label();
     private final Label compareLabel = new Label();
+    // the fastest worker count + rule found by Simulator.findBest
+    private final Label bestLabel = new Label();
+    // how the idle time above was worked out, written as the formula with this run's numbers
+    private final Label idleFormula = new Label();
     // e.g. "Workers 4-100 get no tasks", shown next to the title when some rows are empty
     private final Label emptyNote = new Label();
 
@@ -50,11 +55,15 @@ public class ScheduleView extends VBox {
         emptyNote.setTextFill(QUIET);
         HBox titleRow = new HBox(16, title, emptyNote);
         chartScroll.setStyle("-fx-background-color: transparent;");
-        getChildren().addAll(titleRow, chartScroll, metrics, compareLabel);
+        bestLabel.setTextFill(BEST_TEXT);
+        bestLabel.setStyle("-fx-font-weight: bold;");
+        idleFormula.setTextFill(QUIET);
+        getChildren().addAll(titleRow, chartScroll, metrics, idleFormula, compareLabel, bestLabel);
     }
 
-    // current = the rule picked in the toolbar, all = every rule for the comparison line
-    public void show(ScheduleResult current, List<ScheduleResult> all) {
+    // current = the rule picked in the toolbar, all = every rule for the comparison line,
+    // best = the fastest plan over every worker count and rule
+    public void show(ScheduleResult current, List<ScheduleResult> all, ScheduleResult best) {
         chart.getChildren().clear();
 
         // same scale for every rule, so switching rules shows bars getting shorter or longer
@@ -122,8 +131,36 @@ public class ScheduleView extends VBox {
         totalLabel.setText("Total time: " + current.getTotalTime() + " min");
         idleLabel.setText("Worker idle time: " + current.getIdleTime() + " min");
         waitLabel.setText("Average wait: " + String.format("%.1f", current.getAverageWait()) + " min");
+        idleFormula.setText(idleFormulaText(current));
         compareLabel.setText(compareText(all));
+        bestLabel.setText(bestText(current, best));
         emptyNote.setText(emptyRowsText(current));
+    }
+
+    // e.g. "Idle time = 2 workers x 65 min - 90 min of work = 40 min"
+    // the Simulator computes idle = workers x total time - total work,
+    // so the total work can be read back from the result instead of adding the tasks up again
+    private String idleFormulaText(ScheduleResult r) {
+        int workers = r.getWorkerCount();
+        int total = r.getTotalTime();
+        int work = workers * total - r.getIdleTime();
+        return "Idle time = " + workers + (workers == 1 ? " worker" : " workers") + " x " + total
+                + " min - " + work + " min of work = " + r.getIdleTime() + " min";
+    }
+
+    // e.g. "Suggested: 3 workers, Input order -> 40 min (25 min faster than now)"
+    private String bestText(ScheduleResult current, ScheduleResult best) {
+        String workers = best.getWorkerCount() == 1 ? "1 worker" : best.getWorkerCount() + " workers";
+        String text = "Suggested: " + workers + ", " + best.getStrategyName() + " -> " + best.getTotalTime() + " min";
+        int faster = current.getTotalTime() - best.getTotalTime();
+        if (faster > 0) {
+            return text + " (" + faster + " min faster than now)";
+        }
+        // same time as now: either this is the suggested plan, or it uses more workers than needed
+        if (current.getWorkerCount() > best.getWorkerCount()) {
+            return text + " (same time with fewer workers)";
+        }
+        return text + " (you are using it)";
     }
 
     public void showMessage(String message) {
@@ -137,6 +174,8 @@ public class ScheduleView extends VBox {
         idleLabel.setText("Worker idle time: -");
         waitLabel.setText("Average wait: -");
         compareLabel.setText("");
+        bestLabel.setText("");
+        idleFormula.setText("");
         emptyNote.setText("");
     }
 
