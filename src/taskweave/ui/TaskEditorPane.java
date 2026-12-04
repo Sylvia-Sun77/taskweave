@@ -10,12 +10,17 @@ import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.Separator;
+import javafx.scene.control.TableCell;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextField;
+import javafx.scene.control.Tooltip;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
+import javafx.scene.text.Font;
+import javafx.scene.text.FontWeight;
+import javafx.scene.text.Text;
 import taskweave.model.FixedTask;
 import taskweave.model.PerUnitTask;
 import taskweave.model.Task;
@@ -30,6 +35,10 @@ public class TaskEditorPane extends VBox {
     private final MainApp app;
 
     private final TableView<Task> table = new TableView<>();
+    // key for remembering each column's starting width (see fitColumnsToText)
+    private static final String START_WIDTH = "startWidth";
+    // space for the cell's left/right padding and the column border, so the last letter isn't cut
+    private static final double CELL_PADDING = 24;
     private final TextField nameField = new TextField();
     private final ComboBox<String> typeBox = new ComboBox<>();
     private final TextField minutesField = new TextField();
@@ -60,6 +69,7 @@ public class TaskEditorPane extends VBox {
         TableColumn<Task, String> nameCol = new TableColumn<>("Name");
         nameCol.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getName()));
         nameCol.setPrefWidth(110);
+        nameCol.setCellFactory(col -> new FullTextCell());
         TableColumn<Task, String> typeCol = new TableColumn<>("Type");
         typeCol.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getType()));
         typeCol.setPrefWidth(75);
@@ -69,11 +79,15 @@ public class TaskEditorPane extends VBox {
         TableColumn<Task, String> preCol = new TableColumn<>("Depends on");
         preCol.setCellValueFactory(c -> new SimpleStringProperty(String.join(", ", c.getValue().getPrerequisites())));
         preCol.setPrefWidth(120);
+        // hovering a cell also shows its whole text
+        preCol.setCellFactory(col -> new FullTextCell());
         table.getColumns().add(nameCol);
         table.getColumns().add(typeCol);
         table.getColumns().add(minCol);
         table.getColumns().add(preCol);
-        table.setPrefHeight(220);
+        // tall enough for about 11 rows, so the 9-task CI pipeline sample fits without scrolling
+        // (any taller and the left panel needs its own scroll bar in the 1200x800 window)
+        table.setPrefHeight(300);
         table.setPlaceholder(new Label("No tasks yet"));
 
         Button deleteBtn = new Button("Delete selected task");
@@ -130,6 +144,7 @@ public class TaskEditorPane extends VBox {
     // called by MainApp after every change
     public void refresh(Workflow w) {
         table.getItems().setAll(w.getTasks());
+        fitColumnsToText();
         List<String> names = new ArrayList<>();
         for (Task t : w.getTasks()) {
             names.add(t.getName());
@@ -144,6 +159,36 @@ public class TaskEditorPane extends VBox {
         if (editingName != null && !w.contains(editingName)) {
             stopEditing();
         }
+    }
+
+    // make every column wide enough for its longest text, so nothing is cut off with "..."
+    // (e.g. "Unit tests A, Unit tests B, Unit tests C"); when the columns are wider than the table,
+    // the table's own horizontal scroll bar lets the user scroll right to read the rest.
+    // a column never gets narrower than the width it was given in the constructor
+    private void fitColumnsToText() {
+        Font cellFont = Font.getDefault();
+        Font headerFont = Font.font(cellFont.getFamily(), FontWeight.BOLD, cellFont.getSize());
+        for (TableColumn<Task, ?> col : table.getColumns()) {
+            // remember the starting width once, the first time this runs
+            if (!col.getProperties().containsKey(START_WIDTH)) {
+                col.getProperties().put(START_WIDTH, col.getPrefWidth());
+            }
+            double widest = textWidth(col.getText(), headerFont);
+            for (Task t : table.getItems()) {
+                Object value = col.getCellData(t);
+                if (value != null) {
+                    widest = Math.max(widest, textWidth(value.toString(), cellFont));
+                }
+            }
+            double start = (Double) col.getProperties().get(START_WIDTH);
+            col.setPrefWidth(Math.max(start, widest + CELL_PADDING));
+        }
+    }
+
+    private static double textWidth(String s, Font font) {
+        Text t = new Text(s);
+        t.setFont(font);
+        return t.getLayoutBounds().getWidth();
     }
 
     // fix: a ComboBox only shows its prompt text before anything is picked,
@@ -356,5 +401,22 @@ public class TaskEditorPane extends VBox {
             return;
         }
         app.applyChange(task + " no longer waits for " + pre, w -> w.removeDependency(task, pre));
+    }
+
+    // a table cell that shows its whole text in a tooltip when the mouse is over it
+    // (used for the Name and Depends on columns, which can hold long text)
+    private static class FullTextCell extends TableCell<Task, String> {
+        @Override
+        protected void updateItem(String text, boolean empty) {
+            super.updateItem(text, empty);
+            // cells are reused while scrolling, so an empty cell must clear the old text and tooltip
+            if (empty || text == null || text.isEmpty()) {
+                setText(null);
+                setTooltip(null);
+            } else {
+                setText(text);
+                setTooltip(new Tooltip(text));
+            }
+        }
     }
 }

@@ -11,6 +11,8 @@ import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
+import javafx.scene.control.MenuButton;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Separator;
 import javafx.scene.control.Spinner;
@@ -66,8 +68,13 @@ public class MainApp extends Application {
 
         Button newBtn = new Button("New");
         newBtn.setOnAction(e -> replaceWorkflow(new Workflow(), "Started an empty workflow"));
-        Button sampleBtn = new Button("Sample");
-        sampleBtn.setOnAction(e -> replaceWorkflow(SampleWorkflows.cooking(), "Loaded the cooking sample"));
+        // one menu item per demo scenario
+        MenuButton sampleBtn = new MenuButton("Sample");
+        sampleBtn.getItems().addAll(
+                sampleItem("Cooking", SampleWorkflows.cooking()),
+                sampleItem("Cooking + dumplings (per-unit task)", SampleWorkflows.cookingWithDumplings()),
+                sampleItem("Cooking with a cycle (broken on purpose)", SampleWorkflows.cookingWithCycle()),
+                sampleItem("CI pipeline", SampleWorkflows.ciPipeline()));
         Button openBtn = new Button("Open");
         openBtn.setOnAction(e -> open());
         Button saveBtn = new Button("Save");
@@ -205,13 +212,26 @@ public class MainApp extends Application {
         return true;
     }
 
+    // every click loads a fresh copy, so edits made after loading don't change the next load
+    private MenuItem sampleItem(String name, Workflow sample) {
+        MenuItem item = new MenuItem(name);
+        item.setOnAction(e -> replaceWorkflow(sample.copy(), "Loaded the " + name + " sample"));
+        return item;
+    }
+
     // used by New, Sample and Open
     private void replaceWorkflow(Workflow next, String message) {
         // keep the old workflow in history, so Undo can bring it back after New or Open by mistake
         history.beforeChange(workflow);
         workflow = next;
-        refreshAll();
-        showStatus(message, false);
+        ValidationResult r = refreshAll();
+        // a loaded workflow can already be invalid (the cycle sample, or a file with a loop),
+        // so show the checker's message in red instead of "Loaded"
+        if (r.isValid()) {
+            showStatus(message, false);
+        } else {
+            showStatus(r.getMessage(), true);
+        }
     }
 
     // redraws the table, the graph and the schedule from the current workflow

@@ -34,9 +34,11 @@ Requirements
 
 5. Things to try
    - Change "Rule" and "Workers" in the toolbar and watch the schedule change
-   - Open > samples/ci_pipeline.txt
-   - Click Sample, then link: Wash waits for Stir-fry -> the cycle turns red
+   - Sample menu: one ready-made workflow for each demo scenario
+     Cooking / Cooking + dumplings / Cooking with a cycle / CI pipeline
+   - Sample > Cooking, then link: Wash waits for Stir-fry -> the cycle turns red
    - Click Undo to fix it
+   - Open > samples/ci_pipeline.txt (same as Sample > CI pipeline, loaded from a file)
 
 Console tests (no JavaFX needed)
    Run each of these as a Java Application:
